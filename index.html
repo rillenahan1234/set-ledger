@@ -4,11 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#08080b">
-  <meta name="description" content="Plan your next working set, time DC stretches, and build a Fortitude zig-zag routine.">
+  <meta name="description" content="Log Fortitude and DC training, track progression, and plan your next set.">
   <title>Set Ledger</title>
-  <link rel="stylesheet" href="./styles.css">
-  <script src="./engine.js" defer></script>
-  <script src="./app.js" defer></script>
+  <link rel="stylesheet" href="./styles.css?v=2">
+  <script src="./engine.js?v=2" defer></script>
+  <script src="./logbook.js?v=2" defer></script>
+  <script src="./app.js?v=2" defer></script>
 </head>
 <body>
   <header class="site-header">
@@ -18,6 +19,7 @@
         <button type="button" id="calculator-tab" role="tab" aria-controls="calculator" aria-selected="true">Overload</button>
         <button type="button" id="timer-tab" role="tab" aria-controls="timer" aria-selected="false" tabindex="-1">DC Timer</button>
         <button type="button" id="routine-tab" role="tab" aria-controls="routine" aria-selected="false" tabindex="-1">Zig-Zag</button>
+        <button type="button" id="logbook-tab" role="tab" aria-controls="logbook" aria-selected="false" tabindex="-1">Logbook</button>
       </nav>
     </div>
   </header>
@@ -116,9 +118,91 @@
       <p id="routine-status" class="routine-status" role="status"></p>
       <div id="routine-blocks" class="routine-blocks"></div>
     </section>
+
+    <section id="logbook" role="tabpanel" aria-labelledby="logbook-tab" tabindex="0" hidden>
+      <div class="page-heading">
+        <h1>Logbook</h1>
+        <p>Log your working sets and see what to beat next.</p>
+      </div>
+
+      <div class="calculator-grid logbook-grid">
+        <form id="log-set" class="panel inputs" aria-labelledby="log-set-title">
+          <h2 id="log-set-title">Log a set</h2>
+          <div class="field">
+            <label for="log-exercise">Exercise</label>
+            <input id="log-exercise" list="log-exercises" autocomplete="off" placeholder="e.g. Leg Press" required>
+            <datalist id="log-exercises"></datalist>
+          </div>
+          <div class="log-numbers">
+            <div class="field">
+              <label for="log-load">Load</label>
+              <input id="log-load" type="number" min="0" max="1000000" step="any" inputmode="decimal" required>
+            </div>
+            <div class="field">
+              <label for="log-unit">Unit</label>
+              <select id="log-unit"><option value="lb">lb</option><option value="kg">kg</option></select>
+            </div>
+            <div class="field">
+              <label for="log-reps" id="log-reps-label">Reps</label>
+              <input id="log-reps" type="number" min="1" max="86400" step="1" inputmode="numeric" required>
+            </div>
+          </div>
+          <div class="rep-fields">
+            <div class="field">
+              <label for="log-style">Set style</label>
+              <select id="log-style"></select>
+            </div>
+            <div class="field">
+              <label for="log-date">Date</label>
+              <input id="log-date" type="date" min="0001-01-01" max="9999-12-31">
+            </div>
+          </div>
+          <div class="export-actions">
+            <button type="submit" class="primary">Log set</button>
+            <button type="reset">Clear entry</button>
+          </div>
+          <p id="log-status" class="field-help log-status" role="status"></p>
+        </form>
+
+        <div class="results">
+          <section class="panel target-panel" aria-labelledby="beat-target-heading">
+            <h2 id="beat-target-heading">Beat target</h2>
+            <div id="log-target-status" role="status" aria-atomic="true">
+              <p id="log-target" class="log-target"></p>
+              <p id="log-last" class="target-rule"></p>
+            </div>
+          </section>
+          <section class="panel" aria-labelledby="log-trend-heading">
+            <h2 id="log-trend-heading">Progression</h2>
+            <p id="log-trend-empty" class="field-help log-empty">Your progression appears after you log a set.</p>
+            <div id="log-charts" class="log-charts" hidden></div>
+          </section>
+        </div>
+      </div>
+
+      <section class="panel log-history" aria-labelledby="log-history-heading">
+        <div class="panel-heading log-history-heading">
+          <h2 id="log-history-heading">Set history</h2>
+          <div class="export-actions" role="group" aria-label="Logbook files">
+            <button type="button" class="primary" id="log-export">Export Log CSV</button>
+            <button type="button" id="log-backup">Backup JSON</button>
+            <button type="button" id="log-restore">Restore JSON</button>
+            <input type="file" id="log-file" accept=".json,application/json" hidden>
+          </div>
+        </div>
+        <div id="log-period-field" class="field log-period" hidden>
+          <label for="log-period">12-week export start</label>
+          <select id="log-period"></select>
+        </div>
+        <p id="log-export-note" class="field-help log-empty"></p>
+        <p id="log-file-status" class="field-help log-status" role="status"></p>
+        <p id="log-history-empty" class="field-help log-empty">No sets logged yet.</p>
+        <ol id="log-entries" class="log-entries" aria-label="Logged sets"></ol>
+      </section>
+    </section>
   </main>
 
-  <footer class="shell site-footer"><span class="local-dot" aria-hidden="true"></span>Routines are saved in this browser.</footer>
+  <footer class="shell site-footer"><span class="local-dot" aria-hidden="true"></span>Routines and sets are saved in this browser.</footer>
   <template id="exercise-template">
     <li class="exercise-row">
       <span class="exercise-position"></span>

@@ -13,6 +13,7 @@
       tab.tabIndex = active ? 0 : -1;
       byId(tab.getAttribute('aria-controls')).hidden = !active;
     }
+    if (current.id === 'logbook-tab') logbook.refresh();
   }
 
   tabs.forEach((tab, index) => {
@@ -429,23 +430,27 @@
     }
   });
 
+  function downloadFile(name, text, csv = false) {
+    const blob = new Blob([csv ? '\uFEFF' + text : text], {
+      type: csv ? 'text/csv;charset=utf-8' : 'application/json;charset=utf-8',
+    });
+    const url = URL.createObjectURL(blob);
+    const download = document.createElement('a');
+    download.href = url;
+    download.download = name;
+    document.body.append(download);
+    download.click();
+    download.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
   for (const button of document.querySelectorAll('[data-export]')) {
     button.addEventListener('click', () => {
       const format = button.dataset.export;
-      const text = exportRoutine(routine, format);
-      const csv = format === 'csv';
-      const blob = new Blob([csv ? '\uFEFF' + text : text], {
-        type: csv ? 'text/csv;charset=utf-8' : 'application/json;charset=utf-8',
-      });
-      const url = URL.createObjectURL(blob);
-      const download = document.createElement('a');
-      download.href = url;
-      download.download = `set-ledger-routine.${format}`;
-      document.body.append(download);
-      download.click();
-      download.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      downloadFile(`set-ledger-routine.${format}`, exportRoutine(routine, format), format === 'csv');
       routineStatus.textContent = `${format.toUpperCase()} downloaded.`;
     });
   }
+
+  const logbook = createLogbook(() => routine, downloadFile);
 })();

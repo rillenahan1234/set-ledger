@@ -141,7 +141,140 @@ const SetLedgerEngine = (() => {
     throw new RangeError(`Unknown export format: ${format}`);
   }
 
-  return { styles, parseRange, nextTarget, feederRamp, sampleRoutine, validRoutine, exercisePositions, exportRoutine };
+  const logHeaders = [
+    'Week', 'Date', 'Day', 'Pair', 'Exercise', 'Set Type', 'Rep Range', 'Target Load',
+    'Actual Load', 'Reps', 'Volume (Load x Reps)', 'e1RM (Epley)', 'Beat Logbook?',
+  ];
+  const dayMs = 86400000;
+  const blockDays = 12 * 7;
+
+  function validSet(load, reps) {
+    return Number.isFinite(load) && load >= 0 && Number.isSafeInteger(reps) && reps > 0;
+  }
+
+  function computeEpleyE1RM(load, reps) {
+    if (!validSet(load, reps)) return null;
+    const estimate = load * (1 + reps / 30);
+    return Number.isFinite(estimate) ? estimate : null;
+  }
+
+  function computeSetVolume(load, reps) {
+    if (!validSet(load, reps)) return null;
+    const volume = load * reps;
+    return Number.isFinite(volume) ? volume : null;
+  }
+
+  function validLogbook(book) {
+    if (book?.version !== 1 || !Array.isArray(book.entries)) return false;
+    const ids = new Set();
+    for (const entry of book.entries) {
+      if (!entry || typeof entry.id !== 'string' || !entry.id || ids.has(entry.id)
+        || typeof entry.exercise !== 'string' || !entry.exercise.trim()
+        || typeof entry.day !== 'string' || typeof entry.pair !== 'string'
+        || !Object.hasOwn(styles, entry.style) || !Object.hasOwn(increments, entry.unit)
+        || !validSet(entry.load, entry.reps) || entry.load > 1000000 || entry.reps > 86400
+        || !(entry.targetLoad === null || (Number.isFinite(entry.targetLoad) && entry.targetLoad >= 0))
+        || typeof entry.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(entry.date)
+        || !Number.isFinite(Date.parse(entry.date))
+        || new Date(entry.date).toISOString().slice(0, 10) !== entry.date) return false;
+      ids.add(entry.id);
+    }
+    return true;
+  }
+
+  const exerciseKey = (name) => name.trim().toLowerCase();
+  const byDate = (a, b) => a.date.localeCompare(b.date);
+
+  function setScore({ load, reps, style }) {
+    if (style === 'stretch') return load;
+    return load === 0 ? reps : computeEpleyE1RM(load, reps);
+  }
+
+  function summarizeExerciseHistory(entries, { exercise, style, unit, date, load }) {
+    const matching = entries.filter((entry) => exerciseKey(entry.exercise) === exerciseKey(exercise)
+      && entry.style === style && entry.unit === unit).sort(byDate);
+    const throughDate = matching.filter((entry) => entry.date <= date);
+    const reference = throughDate.at(-1) ?? matching.at(-1);
+    const bodyweight = (load ?? reference?.load) === 0;
+    const sessions = new Map();
+
+    for (const entry of matching) {
+      if (style !== 'stretch' && (entry.load === 0) !== bodyweight) continue;
+      const score = setScore(entry);
+      const session = sessions.get(entry.date);
+      if (!session) {
+        sessions.set(entry.date, { date: entry.date, best: entry, score, topLoad: entry.load, longestHold: entry.reps });
+        continue;
+      }
+      if (score > session.score || (score === session.score && entry.reps >= session.best.reps)) {
+        session.best = entry;
+        session.score = score;
+      }
+      session.topLoad = Math.max(session.topLoad, entry.load);
+      session.longestHold = Math.max(session.longestHold, entry.reps);
+    }
+
+    const series = [...sessions.values()];
+    const prior = series.findLast((session) => session.date < date) ?? sessions.get(date);
+    const last = prior?.best ?? null;
+    let target = last ? nextTarget(last) : null;
+    if (target?.rule === 'rep-ceiling' && target.load <= last.load) {
+      target = { load: last.load, reps: last.reps + 1, rule: 'build-reps' };
+    }
+    return { last, target, series, bodyweight };
+  }
+
+  function logbookPeriods(entries, unit) {
+    if (!entries.length) return [];
+    const origin = Date.parse(entries.map(({ date }) => date).sort()[0]);
+    const starts = new Set();
+    for (const entry of entries) {
+      if (entry.unit !== unit) continue;
+      const block = Math.floor((Date.parse(entry.date) - origin) / (blockDays * dayMs));
+      starts.add(origin + block * blockDays * dayMs);
+    }
+    return [...starts].sort((a, b) => a - b).map((start) => new Date(start).toISOString().split('T')[0]);
+  }
+
+  function exportLogbookCsv(entries, unit = entries.at(-1)?.unit, start = logbookPeriods(entries, unit).at(-1)) {
+    const startTime = Date.parse(start);
+    const rows = [logHeaders];
+    const progress = new Map();
+    const sets = entries.filter((entry) => entry.unit === unit && entry.date >= start
+      && Date.parse(entry.date) < startTime + blockDays * dayMs).sort(byDate);
+    const spreadsheetNumber = (value) => Number(value.toPrecision(15));
+
+    for (const entry of sets) {
+      const { date, day, pair, exercise, style, load, reps, targetLoad } = entry;
+      const week = Math.floor((Date.parse(date) - startTime) / (7 * dayMs)) + 1;
+      const [min, max] = styles[style].range;
+      const stretch = style === 'stretch';
+      let beat = '';
+
+      if (!stretch) {
+        const key = JSON.stringify([exerciseKey(exercise), style, load === 0]);
+        const score = setScore(entry);
+        let session = progress.get(key);
+        if (session?.date !== date) {
+          session = { date, previous: session?.best, best: score };
+          progress.set(key, session);
+        }
+        beat = session.previous === undefined ? 'Baseline' : score > session.previous ? 'Yes' : 'No';
+        session.best = Math.max(score, session.best);
+      }
+
+      rows.push([
+        week, date, day, pair, exercise, styles[style].label, `${min}-${max}`, targetLoad ?? '', load, reps,
+        stretch ? '' : spreadsheetNumber(computeSetVolume(load, reps)),
+        stretch ? '' : spreadsheetNumber(computeEpleyE1RM(load, reps)), beat,
+      ]);
+    }
+
+    return rows.map((row) => row.map((value) => csvCell(String(value))).join(',')).join('\r\n') + '\r\n';
+  }
+
+  return { styles, parseRange, nextTarget, feederRamp, sampleRoutine, validRoutine, exercisePositions, exportRoutine,
+    validLogbook, computeEpleyE1RM, computeSetVolume, summarizeExerciseHistory, exportLogbookCsv, logbookPeriods };
 })();
 
 if (typeof module !== 'undefined') module.exports = SetLedgerEngine;

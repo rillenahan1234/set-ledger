@@ -2,7 +2,15 @@
 
 [Live App](https://rillenahan1234.github.io/set-ledger/) · [Progression rules](#progression-rules) · [Run locally](#run-locally)
 
-A browser toolkit for JP, Fortitude and DC training. Plan your next working set, time a stretch and build paired routines. No account, dependencies or backend.
+A browser toolkit for JP, Fortitude and DC training. Log sets, plan your next working set, time a stretch and build paired routines. No account, dependencies or backend.
+
+## Logbook
+
+Pick a saved Zig-Zag exercise or type a new one. Log load and reps, or seconds for a DC Stretch. Use zero load for bodyweight. The Beat Target uses the best comparable set from your most recent earlier training date. When you are logging your first session, it uses the best set already logged that day. Charts track daily peak Epley e1RM and top-set load, with reps for bodyweight and hold time for DC stretches.
+
+**Export Log CSV** downloads the 13 columns in the Companion Workbook's **12-Week Log**. Week 1 starts on your earliest logged date. For longer histories, choose the 12-week period to export. Select the unit you use in the workbook because it has no Unit column. Day and Pair come from matching Zig-Zag slots when available. To keep the workbook's live formulas, paste the exported data from columns A:J below its header starting at **12-Week Log!A8**.
+
+**Backup JSON** saves all your sets. **Restore JSON** adds sets from an earlier backup without duplicating entries that are already saved. Export a backup before clearing browser data or switching devices.
 
 ## Overload calculator
 
