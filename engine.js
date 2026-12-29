@@ -183,7 +183,7 @@ const SetLedgerEngine = (() => {
   }
 
   const exerciseKey = (name) => name.trim().toLowerCase();
-  const byDate = (a, b) => a.date.localeCompare(b.date);
+  const byDate = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
 
   function setScore({ load, reps, style }) {
     if (style === 'stretch') return load;
@@ -226,7 +226,11 @@ const SetLedgerEngine = (() => {
 
   function logbookPeriods(entries, unit) {
     if (!entries.length) return [];
-    const origin = Date.parse(entries.map(({ date }) => date).sort()[0]);
+    let earliest = entries[0].date;
+    for (let i = 1; i < entries.length; i += 1) {
+      if (entries[i].date < earliest) earliest = entries[i].date;
+    }
+    const origin = Date.parse(earliest);
     const starts = new Set();
     for (const entry of entries) {
       if (entry.unit !== unit) continue;
