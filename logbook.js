@@ -5,6 +5,7 @@ function createLogbook(getRoutine, downloadFile) {
     exportLogbookCsv, logbookPeriods } = SetLedgerEngine;
   const storageKey = 'set-ledger.logbook.v1';
   const byId = (id) => document.getElementById(id);
+  const panel = byId('logbook');
   const form = byId('log-set');
   const exerciseField = byId('log-exercise');
   const loadField = byId('log-load');
@@ -22,12 +23,13 @@ function createLogbook(getRoutine, downloadFile) {
   const charts = byId('log-charts');
   const emptyBook = () => ({ version: 1, entries: [] });
   const nameKey = (name) => name.trim().toLowerCase();
-  const ascending = (a, b) => a.date.localeCompare(b.date);
+  const ascending = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
   const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
   const change = new Intl.NumberFormat(undefined, { signDisplay: 'exceptZero', maximumFractionDigits: 1 });
   const svgNamespace = 'http://www.w3.org/2000/svg';
   let book = emptyBook();
   let selectedName = '';
+  let dirty = true;
 
   function today() {
     const now = new Date();
@@ -58,7 +60,8 @@ function createLogbook(getRoutine, downloadFile) {
 
     if (navigator.locks) await navigator.locks.request(storageKey, write);
     else write();
-    refresh();
+    if (panel.hidden) dirty = true;
+    else refresh(true);
   }
 
   function routineSlots(name) {
@@ -77,7 +80,12 @@ function createLogbook(getRoutine, downloadFile) {
   }
 
   function latestExercise(name) {
-    return book.entries.filter((entry) => nameKey(entry.exercise) === nameKey(name)).sort(ascending).at(-1);
+    const target = nameKey(name);
+    let latest;
+    for (const entry of book.entries) {
+      if (nameKey(entry.exercise) === target && (!latest || entry.date >= latest.date)) latest = entry;
+    }
+    return latest;
   }
 
   function setText(set, unit, style, more = false) {
@@ -176,7 +184,7 @@ function createLogbook(getRoutine, downloadFile) {
 
   function renderEntries() {
     byId('log-history-empty').hidden = Boolean(book.entries.length);
-    list.replaceChildren();
+    const fragment = document.createDocumentFragment();
     for (const entry of [...book.entries].sort(ascending).reverse()) {
       const row = document.createElement('li');
       const details = document.createElement('div');
@@ -185,16 +193,10 @@ function createLogbook(getRoutine, downloadFile) {
       const set = document.createElement('span');
       const remove = document.createElement('button');
 
+      row.dataset.id = entry.id;
       pick.type = remove.type = 'button';
       pick.className = 'log-pick';
       pick.textContent = entry.exercise;
-      pick.addEventListener('click', () => {
-        loadField.value = '';
-        selectExercise(entry.exercise, entry);
-        renderProgress();
-        renderExports();
-        exerciseField.focus();
-      });
 
       context.className = 'field-help';
       context.textContent = [entry.date, styles[entry.style].label, entry.day, entry.pair].filter(Boolean).join(' · ');
@@ -203,24 +205,45 @@ function createLogbook(getRoutine, downloadFile) {
       remove.className = 'log-delete';
       remove.textContent = 'Delete';
       remove.setAttribute('aria-label', `Delete ${entry.exercise} set from ${entry.date} (${set.textContent})`);
-      remove.addEventListener('click', async () => {
-        if (!window.confirm(`Delete this ${entry.exercise} set?`)) return;
-        try {
-          await updateBook((entries) => entries.filter(({ id }) => id !== entry.id));
-          fileStatus.textContent = 'Set deleted.';
-          byId('log-restore').focus();
-        } catch {
-          fileStatus.textContent = 'Could not delete the set. Your saved log was preserved.';
-        }
-      });
 
       details.append(pick, context);
       row.append(details, set, remove);
-      list.append(row);
+      fragment.append(row);
     }
+    list.replaceChildren(fragment);
   }
 
-  function refresh() {
+  list.addEventListener('click', async (event) => {
+    const button = event.target.closest('button');
+    if (!button || !list.contains(button)) return;
+    const row = button.closest('li[data-id]');
+    const entry = row && book.entries.find(({ id }) => id === row.dataset.id);
+    if (!entry) return;
+    if (button.classList.contains('log-pick')) {
+      loadField.value = '';
+      selectExercise(entry.exercise, entry);
+      renderProgress();
+      renderExports();
+      exerciseField.focus();
+    } else if (button.classList.contains('log-delete')) {
+      if (!window.confirm(`Delete this ${entry.exercise} set?`)) return;
+      try {
+        await updateBook((entries) => entries.filter(({ id }) => id !== entry.id));
+        fileStatus.textContent = 'Set deleted.';
+        byId('log-restore').focus();
+      } catch {
+        fileStatus.textContent = 'Could not delete the set. Your saved log was preserved.';
+      }
+    }
+  });
+
+  function markDirty() {
+    dirty = true;
+  }
+
+  function refresh(force = false) {
+    if (!force && !dirty) return;
+    dirty = false;
     const names = new Map();
     const savedNames = getRoutine().blocks.flatMap(({ exercises }) => exercises.map(({ name }) => name));
     for (const name of [...savedNames, ...book.entries.map(({ exercise }) => exercise)]) {
@@ -247,6 +270,7 @@ function createLogbook(getRoutine, downloadFile) {
   exerciseField.addEventListener('input', () => {
     exerciseField.setCustomValidity('');
     const exercise = exerciseField.value.trim();
+    const previousUnit = unitField.value;
     if (nameKey(exercise) !== selectedName) {
       const previous = latestExercise(exercise);
       const slot = routineSlots(exercise)[0];
@@ -254,7 +278,7 @@ function createLogbook(getRoutine, downloadFile) {
       else selectedName = nameKey(exercise);
     }
     renderProgress();
-    renderExports();
+    if (unitField.value !== previousUnit) renderExports();
   });
 
   for (const field of [styleField, unitField, dateField, loadField]) field.addEventListener('input', renderProgress);
@@ -349,12 +373,13 @@ function createLogbook(getRoutine, downloadFile) {
     if (event.storageArea !== localStorage || (event.key !== storageKey && event.key !== null)) return;
     try {
       book = readBook();
-      refresh();
+      if (panel.hidden) dirty = true;
+      else refresh(true);
     } catch {
       status.textContent = 'Saved sets could not be read. Restore a JSON backup to recover them.';
     }
   });
 
-  refresh();
-  return { refresh };
+  if (!panel.hidden) refresh(true);
+  return { refresh, markDirty };
 }

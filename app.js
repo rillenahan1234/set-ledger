@@ -308,6 +308,7 @@
     } catch {
       routineStatus.textContent = storageMessage;
     }
+    logbook?.markDirty();
   }
 
   function renderExercises(block, list, addButton) {
